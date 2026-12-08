@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VOICE FANTASY</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="device-shell">
+    <div id="app" class="game-screen">
+      <!-- Top Retro Chrome Bar -->
+      <header class="top-bar" id="top-bar">
+        <div class="top-bar-left">
+          <button id="btn-home" class="pixel-icon-btn hidden" title="Main Menu" aria-label="Main Menu">MENU</button>
+          <span id="mode-badge" class="mode-badge">VOICE FANTASY</span>
+        </div>
+        <div class="top-bar-right">
+          <button id="btn-mute" class="pixel-icon-btn" title="Toggle Sound" aria-label="Toggle Sound">SFX: ON</button>
+        </div>
+      </header>
+
+      <!-- Main Dynamic View Container -->
+      <main id="screen-root" class="screen-root">
+        <!-- Populated dynamically by src/ui/app.js -->
+      </main>
+    </div>
+  </div>
+
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
