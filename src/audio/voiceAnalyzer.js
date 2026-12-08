@@ -339,18 +339,44 @@ function trimAndNormalize(pcm, sampleRate) {
     };
   }
 
-  const threshold = Math.max(0.0025, maxAbs * 0.045);
-  let start = 0;
-  while (start < pcm.length && Math.abs(pcm[start]) < threshold) start++;
-  let end = pcm.length - 1;
-  while (end > start && Math.abs(pcm[end]) < threshold) end--;
+  // RMS-windowed onset/offset detection (10ms blocks) eliminates ALL leading silence
+  // and stray mic-open clicks so voices hit instantly in sync with battle animations!
+  const winSize = Math.max(64, Math.floor(sampleRate * 0.01));
+  const numBlocks = Math.max(1, Math.floor(pcm.length / winSize));
+  const blockRms = new Float32Array(numBlocks);
+  let maxBlockRms = 0;
 
-  // Generous 120ms padding preserves soft consonants at the start & end of sentences
-  const pad = Math.floor(sampleRate * 0.12);
-  start = Math.max(0, start - pad);
-  end = Math.min(pcm.length - 1, end + pad);
+  for (let b = 0; b < numBlocks; b++) {
+    const bStart = b * winSize;
+    const bEnd = Math.min(pcm.length, bStart + winSize);
+    let sum = 0;
+    for (let i = bStart; i < bEnd; i++) {
+      sum += pcm[i] * pcm[i];
+    }
+    const r = Math.sqrt(sum / Math.max(1, bEnd - bStart));
+    blockRms[b] = r;
+    if (r > maxBlockRms) maxBlockRms = r;
+  }
 
-  const minLen = Math.floor(sampleRate * 0.25);
+  const startThreshold = Math.max(0.008, maxBlockRms * 0.14);
+  const endThreshold = Math.max(0.005, maxBlockRms * 0.07);
+
+  let startBlock = 0;
+  while (startBlock < numBlocks - 1 && blockRms[startBlock] < startThreshold) {
+    startBlock++;
+  }
+  let endBlock = numBlocks - 1;
+  while (endBlock > startBlock && blockRms[endBlock] < endThreshold) {
+    endBlock--;
+  }
+
+  // Tight 12ms lead-in (zero noticeable dead air!) + smooth 70ms tail for natural endings
+  const leadPad = Math.floor(sampleRate * 0.012);
+  const tailPad = Math.floor(sampleRate * 0.07);
+  let start = Math.max(0, startBlock * winSize - leadPad);
+  let end = Math.min(pcm.length - 1, (endBlock + 1) * winSize + tailPad);
+
+  const minLen = Math.floor(sampleRate * 0.22);
   if (end - start < minLen) {
     end = Math.min(pcm.length - 1, start + minLen);
   }
@@ -825,7 +851,8 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
   const now = ctx.currentTime;
   const peakOffset = Math.max(0, Math.min(dur * 0.65, dur * (voiceProfile.peakTimeRatio || 0.25) - 0.08));
 
-  // Helper to schedule one chopped slice routed through the class's bespoke DSP FX chain
+  // Helper to schedule full phrase routed through the class's bespoke DSP FX chain
+  // Automatically speeds up longer sentences to stay tightly synced with battle timing!
   const triggerSlice = ({
     delaySec = 0,
     offset = 0,
@@ -834,16 +861,30 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
     rateEnd = null,
     gainVal = 0.65,
     withEcho = false,
+    maxPlaySec = null,
   }) => {
     const startTime = now + delaySec;
     const safeOffset = Math.max(0, Math.min(Math.max(0, dur - 0.08), offset));
     const safeDur = Math.max(0.08, Math.min(dur - safeOffset, sliceDur));
 
-    const tunedRateStart = Math.max(0.38, Math.min(2.4, rateStart * (fx.rateMult || 1.0)));
+    let tunedRateStart = Math.max(0.38, Math.min(2.4, rateStart * (fx.rateMult || 1.0)));
     let tunedRateEnd = rateEnd !== null ? Math.max(0.28, Math.min(2.6, rateEnd * (fx.rateMult || 1.0))) : null;
     if (fx.soarSweep && (type === 'attack' || type === 'skill' || type === 'summon')) {
-      tunedRateEnd = Math.min(2.4, tunedRateStart * fx.soarSweep);
+      tunedRateEnd = Math.min(2.5, tunedRateStart * fx.soarSweep);
     }
+
+    // Dynamic Battle-Sync Speedup: if the full sentence would outrun the action window,
+    // speed it up smoothly so the whole sentence finishes right in sync with the fight!
+    const baseAvgRate = tunedRateEnd !== null ? (tunedRateStart + tunedRateEnd) / 2 : tunedRateStart;
+    const naturalPlaySec = safeDur / Math.max(0.32, baseAvgRate);
+    if (maxPlaySec && naturalPlaySec > maxPlaySec) {
+      const fitMult = Math.min(2.45, naturalPlaySec / maxPlaySec);
+      tunedRateStart = Math.min(2.85, tunedRateStart * fitMult);
+      if (tunedRateEnd !== null) {
+        tunedRateEnd = Math.min(2.85, tunedRateEnd * fitMult);
+      }
+    }
+
     const avgRate = tunedRateEnd !== null ? (tunedRateStart + tunedRateEnd) / 2 : tunedRateStart;
     const playLen = safeDur / Math.max(0.32, avgRate);
 
@@ -1018,7 +1059,7 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
     src.start(startTime, safeOffset, safeDur);
   };
 
-  // Play the FULL recorded sentence from start to finish (no cut-off words!)
+  // Play the FULL recorded sentence from start to finish, auto-sped up if long to match battle timing!
   switch (type) {
     case 'summon':
       triggerSlice({
@@ -1027,6 +1068,7 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
         rateStart: 1.0,
         gainVal: 0.76,
         withEcho: true,
+        maxPlaySec: 2.4,
       });
       break;
 
@@ -1037,6 +1079,7 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
         rateStart: 1.02 + Math.random() * 0.06,
         gainVal: 0.72,
         withEcho: false,
+        maxPlaySec: 0.85,
       });
       break;
 
@@ -1048,6 +1091,7 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
         rateEnd: 1.12,
         gainVal: 0.8,
         withEcho: true,
+        maxPlaySec: 1.15,
       });
       break;
 
@@ -1058,6 +1102,7 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
         rateStart: 1.24,
         rateEnd: 1.08,
         gainVal: 0.62,
+        maxPlaySec: 0.55,
       });
       break;
 
@@ -1069,6 +1114,7 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
         rateEnd: 0.48,
         gainVal: 0.74,
         withEcho: true,
+        maxPlaySec: 1.35,
       });
       break;
 
@@ -1080,10 +1126,11 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false, expli
         rateEnd: 1.2,
         gainVal: 0.78,
         withEcho: true,
+        maxPlaySec: 1.85,
       });
       break;
 
     default:
-      triggerSlice({ offset: 0, sliceDur: dur, rateStart: 1.0, gainVal: 0.7 });
+      triggerSlice({ offset: 0, sliceDur: dur, rateStart: 1.0, gainVal: 0.7, maxPlaySec: 1.0 });
   }
 }

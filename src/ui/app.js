@@ -14,7 +14,7 @@ import { generateFighterFromVoice } from '../game/fighterGenerator.js';
 import { drawBattleBackground, drawPixelSprite } from '../graphics/pixelSprites.js';
 import { AutoBattleEngine } from '../game/battleEngine.js';
 
-export const APP_VERSION = '1.10';
+export const APP_VERSION = '1.11';
 const HIGH_SCORE_KEY = 'voice_fantasy_premium_highscore';
 
 const MODE_META = {
