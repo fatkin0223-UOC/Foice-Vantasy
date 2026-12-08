@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Simple zero-dependency local server for Voice Fantasy."""
+"""Simple zero-dependency local server for Foice Vantasy."""
 import http.server
 import socketserver
 import webbrowser
@@ -18,7 +18,7 @@ if __name__ == "__main__":
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.TCPServer(("127.0.0.1", PORT), QuietHandler) as httpd:
         url = f"http://localhost:{PORT}"
-        print(f"Voice Fantasy running at {url}")
+        print(f"Foice Vantasy running at {url}")
         print("Press Ctrl+C to stop.")
         try:
             webbrowser.open(url)

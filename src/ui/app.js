@@ -1,5 +1,5 @@
 /**
- * VOICE FANTASY — Main Application Controller & Retro 2010 UI State Machine
+ * FOICE VANTASY — Main Application Controller & Retro 2010 UI State Machine
  */
 
 import {
@@ -59,7 +59,9 @@ class VoiceFantasyApp {
     this.root = document.getElementById('screen-root');
     this.btnHome = document.getElementById('btn-home');
     this.btnMute = document.getElementById('btn-mute');
+    this.btnSoundMenu = document.getElementById('btn-sound-menu');
     this.modeBadge = document.getElementById('mode-badge');
+    this.soundModal = document.getElementById('sound-modal');
 
     this.state = {
       screen: 'title', // title | menu | summon | battle | result
@@ -83,11 +85,98 @@ class VoiceFantasyApp {
   }
 
   bindChrome() {
+    const sliderSfx = document.getElementById('slider-sfx');
+    const sliderVoice = document.getElementById('slider-voice');
+    const sliderBgm = document.getElementById('slider-bgm');
+    const valSfx = document.getElementById('val-sfx-vol');
+    const valVoice = document.getElementById('val-voice-vol');
+    const valBgm = document.getElementById('val-bgm-vol');
+    const btnModalMute = document.getElementById('btn-modal-mute');
+    const btnTestSfx = document.getElementById('btn-test-sfx');
+    const btnCloseSound = document.getElementById('btn-close-sound');
+    const btnSoundDone = document.getElementById('btn-sound-done');
+
+    const syncSoundUI = () => {
+      const s = chiptune.getSettings();
+      const sfxPct = Math.round(s.sfxVolume * 100);
+      const voicePct = Math.round(s.voiceVolume * 100);
+      const bgmPct = Math.round(s.bgmVolume * 100);
+
+      sliderSfx.value = String(sfxPct);
+      sliderVoice.value = String(voicePct);
+      sliderBgm.value = String(bgmPct);
+      valSfx.textContent = `${sfxPct}%`;
+      valVoice.textContent = `${voicePct}%`;
+      valBgm.textContent = `${bgmPct}%`;
+
+      this.btnMute.textContent = s.muted ? 'SFX: OFF' : 'SFX: ON';
+      btnModalMute.textContent = s.muted ? 'UNMUTE ALL' : 'MUTE ALL';
+    };
+
+    syncSoundUI();
+
+    const openSoundModal = () => {
+      getAudioContext();
+      syncSoundUI();
+      this.soundModal.classList.remove('hidden');
+      chiptune.cursor();
+    };
+
+    const closeSoundModal = () => {
+      this.soundModal.classList.add('hidden');
+      chiptune.cursor();
+    };
+
+    this.btnSoundMenu.addEventListener('click', openSoundModal);
+    btnCloseSound.addEventListener('click', closeSoundModal);
+    btnSoundDone.addEventListener('click', closeSoundModal);
+    this.soundModal.addEventListener('click', (e) => {
+      if (e.target === this.soundModal) closeSoundModal();
+    });
+
+    sliderSfx.addEventListener('input', () => {
+      const pct = Number(sliderSfx.value);
+      chiptune.setSfxVolume(pct / 100);
+      valSfx.textContent = `${pct}%`;
+    });
+    sliderSfx.addEventListener('change', () => {
+      getAudioContext();
+      chiptune.confirm();
+    });
+
+    sliderVoice.addEventListener('input', () => {
+      const pct = Number(sliderVoice.value);
+      chiptune.setVoiceVolume(pct / 100);
+      valVoice.textContent = `${pct}%`;
+    });
+
+    sliderBgm.addEventListener('input', () => {
+      const pct = Number(sliderBgm.value);
+      chiptune.setBgmVolume(pct / 100);
+      valBgm.textContent = `${pct}%`;
+    });
+
+    btnTestSfx.addEventListener('click', () => {
+      getAudioContext();
+      if (chiptune.muted) {
+        chiptune.setMuted(false);
+        syncSoundUI();
+      }
+      chiptune.crit();
+    });
+
+    btnModalMute.addEventListener('click', () => {
+      getAudioContext();
+      chiptune.toggleMute();
+      syncSoundUI();
+      if (!chiptune.muted) chiptune.cursor();
+    });
+
     this.btnMute.addEventListener('click', () => {
       getAudioContext();
-      const muted = chiptune.toggleMute();
-      this.btnMute.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
-      if (!muted) chiptune.cursor();
+      chiptune.toggleMute();
+      syncSoundUI();
+      if (!chiptune.muted) chiptune.cursor();
     });
 
     this.btnHome.addEventListener('click', () => {
@@ -122,13 +211,13 @@ class VoiceFantasyApp {
     this.cleanupActiveLoops();
     this.state.screen = 'title';
     this.btnHome.classList.add('hidden');
-    this.modeBadge.textContent = 'VOICE FANTASY';
+    this.modeBadge.textContent = 'FOICE VANTASY';
 
     this.root.innerHTML = `
       <section class="title-screen">
         <div class="logo-block">
           <div class="logo-sub">16-BIT AUDIO SUMMONING RPG</div>
-          <h1 class="logo-main">VOICE <span class="logo-accent">FANTASY</span></h1>
+          <h1 class="logo-main">FOICE <span class="logo-accent">VANTASY</span></h1>
           <p class="logo-tagline">
             Speak, shout, whisper, or sing into your microphone to forge retro RPG warriors —
             then watch them auto-battle using echoes of your own voice!

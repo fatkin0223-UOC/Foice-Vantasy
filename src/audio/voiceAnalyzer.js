@@ -5,6 +5,16 @@
  */
 
 let sharedAudioCtx = null;
+let masterCompressor = null;
+let voiceVolumeSetting = 1.3;
+
+export function setVoiceVolume(val) {
+  voiceVolumeSetting = Math.max(0, Math.min(2.0, Number(val) || 0));
+}
+
+export function getVoiceVolume() {
+  return voiceVolumeSetting;
+}
 
 export function getAudioContext() {
   if (!sharedAudioCtx) {
@@ -16,6 +26,28 @@ export function getAudioContext() {
     sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
+}
+
+/**
+ * Shared master output bus with gentle DynamicsCompressor so boosted volumes
+ * stay loud and punchy on mobile/desktop speakers without harsh clipping.
+ */
+export function getAudioOutputNode() {
+  const ctx = getAudioContext();
+  if (!masterCompressor) {
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      masterCompressor = ctx.createDynamicsCompressor();
+      masterCompressor.threshold.setValueAtTime(-10, ctx.currentTime);
+      masterCompressor.knee.setValueAtTime(12, ctx.currentTime);
+      masterCompressor.ratio.setValueAtTime(4, ctx.currentTime);
+      masterCompressor.attack.setValueAtTime(0.003, ctx.currentTime);
+      masterCompressor.release.setValueAtTime(0.15, ctx.currentTime);
+      masterCompressor.connect(ctx.destination);
+    } else {
+      masterCompressor = ctx.destination;
+    }
+  }
+  return masterCompressor;
 }
 
 /**
@@ -587,19 +619,20 @@ export function createSyntheticVoiceSample(preset = 'random') {
  * type: 'summon' | 'attack' | 'skill' | 'hurt' | 'ko' | 'victory'
  */
 export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
-  if (muted || !voiceProfile || !voiceProfile.audioBuffer) return;
+  if (muted || voiceVolumeSetting <= 0.001 || !voiceProfile || !voiceProfile.audioBuffer) return;
 
   const ctx = getAudioContext();
   if (ctx.state !== 'running') {
     ctx.resume().catch(() => {});
   }
+  const outNode = getAudioOutputNode();
 
   const buf = voiceProfile.audioBuffer;
   const dur = buf.duration;
   const now = ctx.currentTime;
   const peakOffset = Math.max(0, Math.min(dur * 0.65, dur * (voiceProfile.peakTimeRatio || 0.25) - 0.08));
 
-  // Helper to schedule one chopped slice with optional retro bandpass & echo
+  // Helper to schedule one chopped slice with crisp highpass & optional echo
   const triggerSlice = ({
     delaySec = 0,
     offset = 0,
@@ -624,22 +657,22 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
       );
     }
 
-    // Light retro vocal clarity filter
+    // Gentle highpass keeps full loudness while removing low mic rumble
     const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1450, startTime);
-    filter.Q.setValueAtTime(0.7, startTime);
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(140, startTime);
 
+    const effectiveGain = Math.min(3.0, gainVal * 1.45 * voiceVolumeSetting);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, startTime);
-    env.gain.linearRampToValueAtTime(gainVal, startTime + 0.015);
+    env.gain.linearRampToValueAtTime(effectiveGain, startTime + 0.015);
     const playLen = safeDur / Math.max(0.4, rateStart);
-    env.gain.setValueAtTime(gainVal, startTime + Math.max(0.02, playLen - 0.04));
+    env.gain.setValueAtTime(effectiveGain, startTime + Math.max(0.02, playLen - 0.04));
     env.gain.linearRampToValueAtTime(0.001, startTime + playLen + 0.02);
 
     src.connect(filter);
     filter.connect(env);
-    env.connect(ctx.destination);
+    env.connect(outNode);
 
     if (withEcho) {
       const delay = ctx.createDelay(0.5);
@@ -647,13 +680,13 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
       const fb = ctx.createGain();
       fb.gain.setValueAtTime(0.36, startTime);
       const wet = ctx.createGain();
-      wet.gain.setValueAtTime(0.45, startTime);
+      wet.gain.setValueAtTime(0.48, startTime);
 
       env.connect(delay);
       delay.connect(fb);
       fb.connect(delay);
       delay.connect(wet);
-      wet.connect(ctx.destination);
+      wet.connect(outNode);
     }
 
     src.start(startTime, safeOffset, safeDur);

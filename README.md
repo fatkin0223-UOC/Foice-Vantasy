@@ -1,6 +1,6 @@
-# VOICE FANTASY (Web Rebuild)
+# FOICE VANTASY (Web Rebuild)
 
-A faithful 16-bit retro web rebuild of Square Enix's classic 2010 audio-summoning RPG **Voice Fantasy**, built with pure HTML5 Canvas, Web Audio API real-time microphone analysis, chopped voice battle cries, and synthesized chiptune music — zero external dependencies required.
+A faithful 16-bit retro web rebuild inspired by Square Enix's classic 2010 audio-summoning RPG **Voice Fantasy**, built with pure HTML5 Canvas, Web Audio API real-time microphone analysis, chopped voice battle cries, and synthesized chiptune music — zero external dependencies required.
 
 ## How to Run
 

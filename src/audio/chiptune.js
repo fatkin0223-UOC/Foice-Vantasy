@@ -3,7 +3,9 @@
  * Zero external audio assets needed — pure retro JRPG audio.
  */
 
-import { getAudioContext } from './voiceAnalyzer.js';
+import { getAudioContext, getAudioOutputNode, setVoiceVolume } from './voiceAnalyzer.js';
+
+const AUDIO_SETTINGS_KEY = 'foice_vantasy_audio_settings';
 
 const NOTE_FREQ = {
   C3: 130.81, D3: 146.83, Eb3: 155.56, E3: 164.81, F3: 174.61, Fs3: 185.0, G3: 196.0, Ab3: 207.65, A3: 220.0, Bb3: 233.08, B3: 246.94,
@@ -15,13 +17,75 @@ const NOTE_FREQ = {
 class ChiptuneEngine {
   constructor() {
     this.muted = false;
+    this.sfxVolume = 1.2;   // 0.0 to 2.0 (120% default for punchy SFX)
+    this.bgmVolume = 1.0;   // 0.0 to 2.0 (100% default)
+    this.voiceVolume = 1.3; // 0.0 to 2.0 (130% default)
     this.bgmTimer = null;
     this.currentTrack = null;
     this.stepIndex = 0;
+    this.loadSettings();
+  }
+
+  loadSettings() {
+    try {
+      const raw = localStorage.getItem(AUDIO_SETTINGS_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (typeof saved.muted === 'boolean') this.muted = saved.muted;
+        if (typeof saved.sfxVolume === 'number') this.sfxVolume = Math.max(0, Math.min(2, saved.sfxVolume));
+        if (typeof saved.bgmVolume === 'number') this.bgmVolume = Math.max(0, Math.min(2, saved.bgmVolume));
+        if (typeof saved.voiceVolume === 'number') this.voiceVolume = Math.max(0, Math.min(2, saved.voiceVolume));
+      }
+    } catch (_) {
+      // ignore storage errors
+    }
+    setVoiceVolume(this.voiceVolume);
+  }
+
+  saveSettings() {
+    try {
+      localStorage.setItem(
+        AUDIO_SETTINGS_KEY,
+        JSON.stringify({
+          muted: this.muted,
+          sfxVolume: this.sfxVolume,
+          bgmVolume: this.bgmVolume,
+          voiceVolume: this.voiceVolume,
+        })
+      );
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  getSettings() {
+    return {
+      muted: this.muted,
+      sfxVolume: this.sfxVolume,
+      bgmVolume: this.bgmVolume,
+      voiceVolume: this.voiceVolume,
+    };
+  }
+
+  setSfxVolume(val) {
+    this.sfxVolume = Math.max(0, Math.min(2, Number(val) || 0));
+    this.saveSettings();
+  }
+
+  setBgmVolume(val) {
+    this.bgmVolume = Math.max(0, Math.min(2, Number(val) || 0));
+    this.saveSettings();
+  }
+
+  setVoiceVolume(val) {
+    this.voiceVolume = Math.max(0, Math.min(2, Number(val) || 0));
+    setVoiceVolume(this.voiceVolume);
+    this.saveSettings();
   }
 
   setMuted(val) {
     this.muted = !!val;
+    this.saveSettings();
     if (this.muted) {
       this.stopBgm();
     } else if (this.currentTrack) {
@@ -36,10 +100,17 @@ class ChiptuneEngine {
     return this.muted;
   }
 
-  tone({ freq = 440, freqEnd = null, type = 'square', duration = 0.12, delay = 0, vol = 0.14 }) {
+  tone({ freq = 440, freqEnd = null, type = 'square', duration = 0.12, delay = 0, vol = 0.14, channel = 'sfx' }) {
     if (this.muted) return;
+    const chVol = channel === 'bgm' ? this.bgmVolume : this.sfxVolume;
+    if (chVol <= 0.001) return;
+
     const ctx = getAudioContext();
+    const outNode = getAudioOutputNode();
     const now = ctx.currentTime + delay;
+
+    // Boost base loudness ~2.4x and scale by user's SFX/BGM volume slider
+    const scaledVol = Math.min(1.2, vol * 2.4 * chVol);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -50,18 +121,22 @@ class ChiptuneEngine {
     }
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.01);
+    gain.gain.linearRampToValueAtTime(scaledVol, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(outNode);
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
 
-  noise({ duration = 0.1, delay = 0, vol = 0.12, cutoff = 1800 }) {
+  noise({ duration = 0.1, delay = 0, vol = 0.12, cutoff = 1800, channel = 'sfx' }) {
     if (this.muted) return;
+    const chVol = channel === 'bgm' ? this.bgmVolume : this.sfxVolume;
+    if (chVol <= 0.001) return;
+
     const ctx = getAudioContext();
+    const outNode = getAudioOutputNode();
     const now = ctx.currentTime + delay;
     const len = Math.max(256, Math.floor(ctx.sampleRate * duration));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -77,13 +152,14 @@ class ChiptuneEngine {
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(cutoff, now);
 
+    const scaledVol = Math.min(1.2, vol * 2.4 * chVol);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(vol, now);
+    gain.gain.setValueAtTime(scaledVol, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(outNode);
     src.start(now);
   }
 
@@ -291,6 +367,7 @@ class ChiptuneEngine {
           type: spec.leadType,
           duration: (spec.tempoMs / 1000) * 0.85,
           vol: spec.leadVol,
+          channel: 'bgm',
         });
       }
       if (bNote && NOTE_FREQ[bNote]) {
@@ -299,6 +376,7 @@ class ChiptuneEngine {
           type: 'triangle',
           duration: (spec.tempoMs / 1000) * 0.9,
           vol: spec.bassVol,
+          channel: 'bgm',
         });
       }
       this.stepIndex++;
