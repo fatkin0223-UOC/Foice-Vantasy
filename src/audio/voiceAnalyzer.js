@@ -11,70 +11,144 @@ export function getAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     sharedAudioCtx = new Ctx();
   }
-  if (sharedAudioCtx.state === 'suspended') {
+  // iOS WebKit uses 'interrupted' as well as 'suspended' after mic sessions
+  if (sharedAudioCtx.state !== 'running') {
     sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
 }
 
 /**
- * Live Microphone Recorder with real-time waveform data
+ * Safari-safe decodeAudioData helper (supports both Promise and callback signatures)
+ */
+function decodeAudioBuffer(ctx, arrayBuffer) {
+  return new Promise((resolve, reject) => {
+    const res = ctx.decodeAudioData(
+      arrayBuffer.slice(0),
+      (decoded) => resolve(decoded),
+      (err) => reject(err || new Error('Audio decode failed'))
+    );
+    if (res && typeof res.then === 'function') {
+      res.then(resolve).catch(reject);
+    }
+  });
+}
+
+function pickSupportedMimeType() {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
+    return '';
+  }
+  const candidates = [
+    'audio/mp4',
+    'audio/mp4;codecs=mp4a.40.2',
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+  ];
+  for (const type of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(type)) return type;
+    } catch (_) {
+      // ignore
+    }
+  }
+  return '';
+}
+
+/**
+ * iOS & Desktop-proof Live Microphone Recorder
+ * Uses native MediaRecorder (+ decodeAudioData) as primary capture for iPhone Safari/Chrome,
+ * alongside a live AnalyserNode waveform and PCM ScriptProcessor fallback.
  */
 export class VoiceRecorder {
   constructor() {
     this.stream = null;
+    this.recordCtx = null;
     this.source = null;
     this.analyser = null;
     this.processor = null;
     this.silentGain = null;
-    this.chunks = [];
+    this.mediaRecorder = null;
+    this.recordedBlobs = [];
+    this.mimeType = '';
+    this.pcmChunks = [];
     this.sampleRate = 44100;
     this.isRecording = false;
     this.timeData = new Uint8Array(256);
-    this.freqData = new Uint8Array(128);
   }
 
   async start() {
-    const ctx = getAudioContext();
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
-    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('Microphone API unavailable in this browser/context.');
+      throw new Error('Microphone requires HTTPS or localhost in this browser.');
     }
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-    });
+    // Unlock shared playback context while inside user gesture
+    const playbackCtx = getAudioContext();
+    if (playbackCtx.state !== 'running') {
+      await playbackCtx.resume().catch(() => {});
+    }
 
-    this.sampleRate = ctx.sampleRate;
-    this.chunks = [];
-    this.source = ctx.createMediaStreamSource(this.stream);
-    this.analyser = ctx.createAnalyser();
-    this.analyser.fftSize = 512;
-    this.analyser.smoothingTimeConstant = 0.72;
-    this.timeData = new Uint8Array(this.analyser.frequencyBinCount);
-    this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+    // Simple { audio: true } is far more reliable on iOS Safari & iOS Chrome
+    // than disabling echoCancellation/autoGainControl (which can mute iPhone mics).
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-    // ScriptProcessorNode provides universal raw PCM capture across Chrome/Safari/Firefox
-    this.processor = ctx.createScriptProcessor(2048, 1, 1);
-    this.silentGain = ctx.createGain();
-    this.silentGain.gain.value = 0;
+    this.recordedBlobs = [];
+    this.pcmChunks = [];
+    this.mimeType = pickSupportedMimeType();
 
-    this.processor.onaudioprocess = (event) => {
-      if (!this.isRecording) return;
-      const input = event.inputBuffer.getChannelData(0);
-      this.chunks.push(new Float32Array(input));
-    };
+    // 1. Start native MediaRecorder (most reliable audio capture on iPhone Safari/Chrome)
+    if (typeof MediaRecorder !== 'undefined') {
+      try {
+        const options = this.mimeType ? { mimeType: this.mimeType } : undefined;
+        this.mediaRecorder = new MediaRecorder(this.stream, options);
+        this.mediaRecorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            this.recordedBlobs.push(ev.data);
+          }
+        };
+        this.mediaRecorder.start(100);
+      } catch (_) {
+        this.mediaRecorder = null;
+      }
+    }
 
-    this.source.connect(this.analyser);
-    this.analyser.connect(this.processor);
-    this.processor.connect(this.silentGain);
-    this.silentGain.connect(ctx.destination);
+    // 2. Create a fresh AudioContext AFTER getUserMedia resolves so iOS matches the
+    //    hardware mic sample rate and never stays stuck in 'interrupted' state!
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      this.recordCtx = new Ctx();
+      if (this.recordCtx.state !== 'running') {
+        await this.recordCtx.resume().catch(() => {});
+      }
+      this.sampleRate = this.recordCtx.sampleRate || 44100;
+
+      this.source = this.recordCtx.createMediaStreamSource(this.stream);
+      this.analyser = this.recordCtx.createAnalyser();
+      this.analyser.fftSize = 512;
+      this.analyser.smoothingTimeConstant = 0.72;
+      this.timeData = new Uint8Array(this.analyser.frequencyBinCount);
+
+      this.source.connect(this.analyser);
+
+      // Fallback raw PCM collector (use tiny non-zero gain so WebKit does not prune graph)
+      if (typeof this.recordCtx.createScriptProcessor === 'function') {
+        this.processor = this.recordCtx.createScriptProcessor(2048, 1, 1);
+        this.silentGain = this.recordCtx.createGain();
+        this.silentGain.gain.value = 0.00001;
+
+        this.processor.onaudioprocess = (event) => {
+          if (!this.isRecording) return;
+          const input = event.inputBuffer.getChannelData(0);
+          this.pcmChunks.push(new Float32Array(input));
+        };
+
+        this.analyser.connect(this.processor);
+        this.processor.connect(this.silentGain);
+        this.silentGain.connect(this.recordCtx.destination);
+      }
+    } catch (_) {
+      // Even if live visualizer graph fails on a restricted device, MediaRecorder still captures!
+    }
 
     this.isRecording = true;
   }
@@ -96,8 +170,7 @@ export class VoiceRecorder {
     return Math.min(1, Math.sqrt(sum / this.timeData.length) * 3.5);
   }
 
-  stop() {
-    this.isRecording = false;
+  cleanupNodes() {
     try {
       if (this.processor) {
         this.processor.disconnect();
@@ -106,6 +179,9 @@ export class VoiceRecorder {
       if (this.analyser) this.analyser.disconnect();
       if (this.source) this.source.disconnect();
       if (this.silentGain) this.silentGain.disconnect();
+      if (this.recordCtx && this.recordCtx.state !== 'closed') {
+        this.recordCtx.close().catch(() => {});
+      }
       if (this.stream) {
         this.stream.getTracks().forEach((t) => t.stop());
       }
@@ -117,19 +193,96 @@ export class VoiceRecorder {
     this.analyser = null;
     this.source = null;
     this.silentGain = null;
+    this.recordCtx = null;
     this.stream = null;
+  }
 
-    // Concatenate PCM chunks
-    const totalLength = this.chunks.reduce((acc, c) => acc + c.length, 0);
+  cancel() {
+    this.isRecording = false;
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      try {
+        this.mediaRecorder.stop();
+      } catch (_) {}
+    }
+    this.mediaRecorder = null;
+    this.recordedBlobs = [];
+    this.pcmChunks = [];
+    this.cleanupNodes();
+  }
+
+  async stop() {
+    this.isRecording = false;
+
+    // Wait for MediaRecorder to flush final audio chunk
+    const recorder = this.mediaRecorder;
+    this.mediaRecorder = null;
+
+    if (recorder && recorder.state !== 'inactive') {
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        recorder.onstop = finish;
+        recorder.onerror = finish;
+        setTimeout(finish, 700);
+        try {
+          recorder.stop();
+        } catch (_) {
+          finish();
+        }
+      });
+    }
+
+    const blobs = this.recordedBlobs.slice();
+    const mime = this.mimeType || (blobs[0] && blobs[0].type) || 'audio/mp4';
+    const rawChunks = this.pcmChunks.slice();
+    const fallbackSampleRate = this.sampleRate;
+
+    this.recordedBlobs = [];
+    this.pcmChunks = [];
+    this.cleanupNodes();
+
+    // Resume playback AudioContext now that the mic session is released (critical on iOS!)
+    const playbackCtx = getAudioContext();
+    if (playbackCtx.state !== 'running') {
+      await playbackCtx.resume().catch(() => {});
+    }
+
+    // 1. Primary path: decode MediaRecorder blob into crisp PCM AudioBuffer
+    if (blobs.length > 0) {
+      try {
+        const blob = new Blob(blobs, { type: mime });
+        if (blob.size > 0) {
+          const arrayBuf = await blob.arrayBuffer();
+          const decoded = await decodeAudioBuffer(playbackCtx, arrayBuf);
+          const channelData = decoded.getChannelData(0);
+          let peak = 0;
+          for (let i = 0; i < channelData.length; i++) {
+            const a = Math.abs(channelData[i]);
+            if (a > peak) peak = a;
+          }
+          if (peak >= 0.0015) {
+            return analyzeVoicePCM(channelData, decoded.sampleRate);
+          }
+        }
+      } catch (_) {
+        // Fall through to raw PCM fallback
+      }
+    }
+
+    // 2. Fallback path: concatenated ScriptProcessor PCM chunks
+    const totalLength = rawChunks.reduce((acc, c) => acc + c.length, 0);
     const merged = new Float32Array(Math.max(totalLength, 1));
     let offset = 0;
-    for (const chunk of this.chunks) {
+    for (const chunk of rawChunks) {
       merged.set(chunk, offset);
       offset += chunk.length;
     }
-    this.chunks = [];
 
-    return analyzeVoicePCM(merged, this.sampleRate);
+    return analyzeVoicePCM(merged, fallbackSampleRate);
   }
 }
 
@@ -143,9 +296,9 @@ function trimAndNormalize(pcm, sampleRate) {
     if (a > maxAbs) maxAbs = a;
   }
 
-  // Detect too-quiet capture
+  // Detect too-quiet capture (calibrated gently for mobile & iPhone microphones)
   const rawPeak = maxAbs;
-  if (maxAbs < 0.008) {
+  if (maxAbs < 0.0025) {
     return {
       trimmed: pcm.slice(0, Math.min(pcm.length, Math.floor(sampleRate * 0.6))),
       rawPeak,
@@ -154,7 +307,7 @@ function trimAndNormalize(pcm, sampleRate) {
     };
   }
 
-  const threshold = Math.max(0.012, maxAbs * 0.12);
+  const threshold = Math.max(0.004, maxAbs * 0.1);
   let start = 0;
   while (start < pcm.length && Math.abs(pcm[start]) < threshold) start++;
   let end = pcm.length - 1;
@@ -178,8 +331,8 @@ function trimAndNormalize(pcm, sampleRate) {
   }
   const activeRms = Math.sqrt(sumSq / Math.max(1, slice.length));
 
-  // Normalize buffer to ~0.88 peak for crisp battle playback
-  const gain = Math.min(6.0, 0.88 / maxAbs);
+  // Normalize buffer to ~0.88 peak for crisp battle playback (up to 12x for quiet mobile mics)
+  const gain = Math.min(12.0, 0.88 / maxAbs);
   const normalized = new Float32Array(slice.length);
   for (let i = 0; i < slice.length; i++) {
     normalized[i] = Math.max(-1, Math.min(1, slice[i] * gain));
@@ -437,7 +590,7 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
   if (muted || !voiceProfile || !voiceProfile.audioBuffer) return;
 
   const ctx = getAudioContext();
-  if (ctx.state === 'suspended') {
+  if (ctx.state !== 'running') {
     ctx.resume().catch(() => {});
   }
 

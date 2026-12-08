@@ -107,7 +107,7 @@ class VoiceFantasyApp {
       this.recordStopTimeout = null;
     }
     if (this.recorder.isRecording) {
-      this.recorder.stop();
+      this.recorder.cancel();
     }
     if (this.battleEngine) {
       this.battleEngine.stop();
@@ -408,13 +408,25 @@ class VoiceFantasyApp {
       this.renderSummonReveal(fighter);
     };
 
-    const stopAndSummon = () => {
-      if (!this.recorder.isRecording) return;
-      const profile = this.recorder.stop();
+    let isStopping = false;
+    const stopAndSummon = async () => {
+      if (!this.recorder.isRecording || isStopping) return;
+      isStopping = true;
+      if (this.recordStopTimeout) {
+        clearTimeout(this.recordStopTimeout);
+        this.recordStopTimeout = null;
+      }
       btnRecord.classList.remove('recording');
+      micLabel.innerHTML = 'ANALYZING<br/>VOICE...';
+      micStatus.textContent = 'Decoding your voice sample...';
+
+      const profile = await this.recorder.stop();
+      isStopping = false;
+
+      if (this.state.screen !== 'summon') return;
       if (profile.tooQuiet) {
         micLabel.innerHTML = 'TAP TO<br/>SPEAK';
-        micStatus.textContent = 'Voice was too quiet! Try speaking louder closer to your mic.';
+        micStatus.textContent = 'No voice detected! Check iPhone silent/mic settings and speak closer to the mic.';
         chiptune.cancel();
         return;
       }
@@ -422,17 +434,19 @@ class VoiceFantasyApp {
     };
 
     btnRecord.addEventListener('click', async () => {
-      getAudioContext();
       micError.classList.add('hidden');
 
       if (this.recorder.isRecording) {
         stopAndSummon();
         return;
       }
+      if (isStopping) return;
 
       try {
-        chiptune.stopBgm(); // Pause BGM while sampling so mic stays crystal clean!
-        chiptune.summonStart();
+        // Stop BGM cleanly without playing a Web Audio tone right before getUserMedia,
+        // avoiding iOS AVAudioSession playback-vs-record conflicts.
+        chiptune.stopBgm();
+        micLabel.innerHTML = 'STARTING<br/>MIC...';
         await this.recorder.start();
         recordStartTs = performance.now();
         btnRecord.classList.add('recording');
@@ -443,8 +457,9 @@ class VoiceFantasyApp {
           stopAndSummon();
         }, MAX_RECORD_MS);
       } catch (err) {
+        micLabel.innerHTML = 'TAP TO<br/>SPEAK';
         chiptune.cancel();
-        micError.textContent = `Mic unavailable (${err.message}). Allow microphone permission or use a Test Voice button below!`;
+        micError.textContent = `Mic unavailable (${err.message}). Make sure you open the site over HTTPS and allow mic access, or use a Test Voice button below!`;
         micError.classList.remove('hidden');
       }
     });
