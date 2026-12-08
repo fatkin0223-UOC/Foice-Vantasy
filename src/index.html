@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FOICE VANTASY</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="device-shell">
+    <div id="app" class="game-screen">
+      <!-- Top Retro Chrome Bar -->
+      <header class="top-bar" id="top-bar">
+        <div class="top-bar-left">
+          <button id="btn-home" class="pixel-icon-btn hidden" title="Main Menu" aria-label="Main Menu">MENU</button>
+          <span id="mode-badge" class="mode-badge">FOICE VANTASY</span>
+        </div>
+        <div class="top-bar-right">
+          <button id="btn-sound-menu" class="pixel-icon-btn" title="Sound & Volume Menu" aria-label="Sound Settings">🔊 VOL</button>
+          <button id="btn-mute" class="pixel-icon-btn" title="Mute / Unmute All" aria-label="Toggle Sound">SFX: ON</button>
+        </div>
+      </header>
+
+      <!-- Main Dynamic View Container -->
+      <main id="screen-root" class="screen-root">
+        <!-- Populated dynamically by src/ui/app.js -->
+      </main>
+
+      <!-- Retro Sound & Volume Settings Modal -->
+      <div id="sound-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Sound Settings">
+        <div class="rpg-box sound-modal-box">
+          <div class="sound-modal-header">
+            <span class="sound-modal-title">🔊 SOUND &amp; VOLUME</span>
+            <button id="btn-close-sound" class="pixel-icon-btn" aria-label="Close">✕</button>
+          </div>
+
+          <div class="volume-row">
+            <div class="volume-label-row">
+              <span>SFX VOLUME</span>
+              <span id="val-sfx-vol" class="volume-pct">120%</span>
+            </div>
+            <input id="slider-sfx" class="pixel-slider" type="range" min="0" max="200" step="5" value="120" />
+          </div>
+
+          <div class="volume-row">
+            <div class="volume-label-row">
+              <span>VOICE CRY VOLUME</span>
+              <span id="val-voice-vol" class="volume-pct">130%</span>
+            </div>
+            <input id="slider-voice" class="pixel-slider" type="range" min="0" max="200" step="5" value="130" />
+          </div>
+
+          <div class="volume-row">
+            <div class="volume-label-row">
+              <span>BGM VOLUME</span>
+              <span id="val-bgm-vol" class="volume-pct">100%</span>
+            </div>
+            <input id="slider-bgm" class="pixel-slider" type="range" min="0" max="200" step="5" value="100" />
+          </div>
+
+          <div class="volume-row">
+            <div class="volume-label-row">
+              <span>CHIPTUNE OVERDRIVE</span>
+              <span id="val-crazy-mode" class="volume-pct">NORMAL</span>
+            </div>
+            <button id="btn-crazy-mode" class="rpg-btn rpg-btn-sm crazy-toggle-btn">⚡ CRAZY MODE: OFF</button>
+          </div>
+
+          <div class="sound-modal-actions">
+            <button id="btn-test-sfx" class="rpg-btn rpg-btn-sm rpg-btn-green">🎹 CRAZY SFX</button>
+            <button id="btn-modal-mute" class="rpg-btn rpg-btn-sm rpg-btn-red">MUTE ALL</button>
+            <button id="btn-sound-done" class="rpg-btn rpg-btn-sm rpg-btn-gold">OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
