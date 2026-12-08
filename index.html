@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=1.10" />
 </head>
 <body>
   <div class="device-shell">
@@ -17,6 +17,7 @@
         <div class="top-bar-left">
           <button id="btn-home" class="pixel-icon-btn hidden" title="Main Menu" aria-label="Main Menu">MENU</button>
           <span id="mode-badge" class="mode-badge">FOICE VANTASY</span>
+          <span id="version-badge" class="version-badge">v1.10</span>
         </div>
         <div class="top-bar-right">
           <button id="btn-sound-menu" class="pixel-icon-btn" title="Sound & Volume Menu" aria-label="Sound Settings">🔊 VOL</button>
@@ -61,8 +62,16 @@
             <input id="slider-bgm" class="pixel-slider" type="range" min="0" max="200" step="5" value="100" />
           </div>
 
+          <div class="volume-row">
+            <div class="volume-label-row">
+              <span>CHIPTUNE OVERDRIVE</span>
+              <span id="val-crazy-mode" class="volume-pct">NORMAL</span>
+            </div>
+            <button id="btn-crazy-mode" class="rpg-btn rpg-btn-sm crazy-toggle-btn">⚡ CRAZY MODE: OFF</button>
+          </div>
+
           <div class="sound-modal-actions">
-            <button id="btn-test-sfx" class="rpg-btn rpg-btn-sm rpg-btn-green">▶ TEST SFX</button>
+            <button id="btn-test-sfx" class="rpg-btn rpg-btn-sm rpg-btn-green">🎹 CRAZY SFX</button>
             <button id="btn-modal-mute" class="rpg-btn rpg-btn-sm rpg-btn-red">MUTE ALL</button>
             <button id="btn-sound-done" class="rpg-btn rpg-btn-sm rpg-btn-gold">OK</button>
           </div>
@@ -71,6 +80,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/ui/app.js"></script>
+  <script type="module" src="src/ui/app.js?v=1.10"></script>
 </body>
 </html>

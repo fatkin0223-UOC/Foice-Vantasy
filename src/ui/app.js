@@ -6,6 +6,7 @@ import {
   VoiceRecorder,
   createSyntheticVoiceSample,
   getAudioContext,
+  getClassVoiceTuning,
   playVoiceCry,
 } from '../audio/voiceAnalyzer.js';
 import { chiptune } from '../audio/chiptune.js';
@@ -13,6 +14,7 @@ import { generateFighterFromVoice } from '../game/fighterGenerator.js';
 import { drawBattleBackground, drawPixelSprite } from '../graphics/pixelSprites.js';
 import { AutoBattleEngine } from '../game/battleEngine.js';
 
+export const APP_VERSION = '1.10';
 const HIGH_SCORE_KEY = 'voice_fantasy_premium_highscore';
 
 const MODE_META = {
@@ -61,7 +63,11 @@ class VoiceFantasyApp {
     this.btnMute = document.getElementById('btn-mute');
     this.btnSoundMenu = document.getElementById('btn-sound-menu');
     this.modeBadge = document.getElementById('mode-badge');
+    this.versionBadge = document.getElementById('version-badge');
     this.soundModal = document.getElementById('sound-modal');
+    if (this.versionBadge) {
+      this.versionBadge.textContent = `v${APP_VERSION}`;
+    }
 
     this.state = {
       screen: 'title', // title | menu | summon | battle | result
@@ -91,6 +97,8 @@ class VoiceFantasyApp {
     const valSfx = document.getElementById('val-sfx-vol');
     const valVoice = document.getElementById('val-voice-vol');
     const valBgm = document.getElementById('val-bgm-vol');
+    const valCrazy = document.getElementById('val-crazy-mode');
+    const btnCrazyMode = document.getElementById('btn-crazy-mode');
     const btnModalMute = document.getElementById('btn-modal-mute');
     const btnTestSfx = document.getElementById('btn-test-sfx');
     const btnCloseSound = document.getElementById('btn-close-sound');
@@ -111,6 +119,9 @@ class VoiceFantasyApp {
 
       this.btnMute.textContent = s.muted ? 'SFX: OFF' : 'SFX: ON';
       btnModalMute.textContent = s.muted ? 'UNMUTE ALL' : 'MUTE ALL';
+      valCrazy.textContent = s.crazyMode ? 'TURBO 1.28X!' : 'NORMAL';
+      btnCrazyMode.textContent = s.crazyMode ? '⚡ CRAZY MODE: ON!' : '⚡ CRAZY MODE: OFF';
+      btnCrazyMode.classList.toggle('active', s.crazyMode);
     };
 
     syncSoundUI();
@@ -156,13 +167,27 @@ class VoiceFantasyApp {
       valBgm.textContent = `${pct}%`;
     });
 
+    btnCrazyMode.addEventListener('click', () => {
+      getAudioContext();
+      if (chiptune.muted) {
+        chiptune.setMuted(false);
+      }
+      const on = chiptune.toggleCrazyMode();
+      syncSoundUI();
+      if (on) {
+        chiptune.summonReveal('S');
+      } else {
+        chiptune.cursor();
+      }
+    });
+
     btnTestSfx.addEventListener('click', () => {
       getAudioContext();
       if (chiptune.muted) {
         chiptune.setMuted(false);
         syncSoundUI();
       }
-      chiptune.crit();
+      chiptune.playRandomCrazySfx();
     });
 
     btnModalMute.addEventListener('click', () => {
@@ -230,6 +255,7 @@ class VoiceFantasyApp {
           <button id="btn-start" class="rpg-btn rpg-btn-gold">
             <span class="blink-prompt">▶ TAP TO START</span>
           </button>
+          <div class="title-version">VERSION ${APP_VERSION}</div>
         </div>
       </section>
     `;
@@ -405,16 +431,17 @@ class VoiceFantasyApp {
         </button>
 
         <div id="mic-status" class="mic-hint">
-          Tap the Crystal Mic and speak, shout, whisper, or sing for ~2 seconds!
+          Tap the Crystal Mic and say a word or full battle cry (up to 3.8s — tap again to stop early)!
         </div>
 
         <div id="mic-error" class="mic-error-box hidden"></div>
 
         <div class="fallback-row">
-          <button id="btn-test-random" class="rpg-btn rpg-btn-sm">🎲 TEST VOICE (NO MIC)</button>
+          <button id="btn-test-random" class="rpg-btn rpg-btn-sm">🎲 TEST VOICE</button>
           <button id="btn-test-shout" class="rpg-btn rpg-btn-sm rpg-btn-red">SHOUT</button>
           <button id="btn-test-whisper" class="rpg-btn rpg-btn-sm">WHISPER</button>
           <button id="btn-test-sing" class="rpg-btn rpg-btn-sm rpg-btn-green">SING</button>
+          <button id="btn-test-roar" class="rpg-btn rpg-btn-sm rpg-btn-gold">ROAR</button>
         </div>
       </div>
     `;
@@ -427,7 +454,7 @@ class VoiceFantasyApp {
     const micError = document.getElementById('mic-error');
 
     let recordStartTs = 0;
-    const MAX_RECORD_MS = 2200;
+    const MAX_RECORD_MS = 3800;
 
     // Idle & Active retro oscilloscope animation
     const drawWave = (now) => {
@@ -566,6 +593,7 @@ class VoiceFantasyApp {
     document.getElementById('btn-test-shout').addEventListener('click', () => triggerSynth('deep_shout'));
     document.getElementById('btn-test-whisper').addEventListener('click', () => triggerSynth('high_whisper'));
     document.getElementById('btn-test-sing').addEventListener('click', () => triggerSynth('singer_trill'));
+    document.getElementById('btn-test-roar').addEventListener('click', () => triggerSynth('wild_roar'));
   }
 
   renderSummonReveal(fighter) {
@@ -630,6 +658,7 @@ class VoiceFantasyApp {
             <span class="voice-pill">PITCH: ${fighter.voice.pitchHz} Hz</span>
             <span class="voice-pill">VOL: ${Math.round(fighter.voice.volume * 100)}%</span>
             <span class="voice-pill">TONE: ${fighter.voice.toneLabel}</span>
+            <span class="voice-pill" style="color:#ffd952;border-color:#ffd952;">FX: ${getClassVoiceTuning(fighter.jobId).label}</span>
           </div>
         </div>
       </div>

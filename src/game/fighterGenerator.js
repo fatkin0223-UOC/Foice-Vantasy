@@ -241,6 +241,9 @@ export function generateFighterFromVoice(voice, defaultName = 'Voice Hero') {
   const paletteVariant = (voice.seed >>> 3) % 4;
   const titlePrefix = job.titles[(voice.seed >>> 7) % job.titles.length];
 
+  // Tag the voice profile with this job so playVoiceCry automatically applies class-specific DSP tuning!
+  const tunedVoice = { ...voice, jobId };
+
   return {
     id: `f_${Date.now()}_${Math.floor(rng() * 10000)}`,
     name: defaultName,
@@ -252,7 +255,7 @@ export function generateFighterFromVoice(voice, defaultName = 'Voice Hero') {
     personality,
     paletteVariant,
     stats: { maxHp, atk, def, mag, spd, lck },
-    voice,
+    voice: tunedVoice,
     isEnemy: false,
   };
 }

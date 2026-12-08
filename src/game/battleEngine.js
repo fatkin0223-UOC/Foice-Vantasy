@@ -178,6 +178,7 @@ export class AutoBattleEngine {
   start() {
     this.running = true;
     this.lastFrameTime = performance.now();
+    chiptune.setTempOverdrive(false);
     chiptune.playBgm(this.mode === 'demon_king' && this.wave === 4 ? 'boss' : 'battle');
     this.emitHud();
 
@@ -223,6 +224,7 @@ export class AutoBattleEngine {
   stop() {
     this.running = false;
     this.destroyed = true;
+    chiptune.setTempOverdrive(false);
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -785,6 +787,14 @@ export class AutoBattleEngine {
       return true;
     }
 
+    // 3b. Clutch Pinch Overdrive! When a surviving fighter drops below 28% HP, crank the chiptune into hype turbo!
+    const inPinch = [...this.leftUnits, ...this.rightUnits].some(
+      (u) => u.alive && !u.fighter.isEnemy && u.hp / u.maxHp <= 0.28
+    );
+    if (inPinch && !chiptune.tempOverdrive) {
+      chiptune.setTempOverdrive(true);
+    }
+
     // 4. Vs. Com Wave Clear!
     if (!leftAlive) {
       if (this.mode === 'demon_king' && this.wave >= 4) {
@@ -861,6 +871,7 @@ export class AutoBattleEngine {
     this.leftUnits = [this.wrapUnit(phase2, 'left', 0, 1)];
     this.spawnBurst(this.leftUnits[0].x, this.leftUnits[0].y - 32, '#c44dff', 26, 80);
     this.triggerFlash('#ffffff', 0.75);
+    chiptune.setTempOverdrive(true);
     this.emitHud();
 
     await wait(900);

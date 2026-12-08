@@ -339,13 +339,14 @@ function trimAndNormalize(pcm, sampleRate) {
     };
   }
 
-  const threshold = Math.max(0.004, maxAbs * 0.1);
+  const threshold = Math.max(0.0025, maxAbs * 0.045);
   let start = 0;
   while (start < pcm.length && Math.abs(pcm[start]) < threshold) start++;
   let end = pcm.length - 1;
   while (end > start && Math.abs(pcm[end]) < threshold) end--;
 
-  const pad = Math.floor(sampleRate * 0.06);
+  // Generous 120ms padding preserves soft consonants at the start & end of sentences
+  const pad = Math.floor(sampleRate * 0.12);
   start = Math.max(0, start - pad);
   end = Math.min(pcm.length - 1, end + pad);
 
@@ -615,10 +616,199 @@ export function createSyntheticVoiceSample(preset = 'random') {
 }
 
 /**
- * Plays chopped-up & echoed vocal battle cries from a fighter's recorded AudioBuffer!
+ * Per-Class Signature Voice DSP Tuning Profiles
+ * Transforms every recorded human voice into each job's distinct fantasy vocal identity!
+ */
+export const CLASS_VOICE_TUNINGS = {
+  warrior: {
+    label: 'DEEP & CLEAR',
+    rateMult: 0.84,
+    gainMult: 1.28,
+    lowShelfDb: 5,
+    lowShelfHz: 220,
+    presenceDb: 4.5,
+    presenceHz: 2400,
+    reverbMix: 0.08,
+    echoMix: 0.0,
+    drive: 0,
+  },
+  monk: {
+    label: 'DOJO KIAI PUNCH',
+    rateMult: 0.94,
+    gainMult: 1.26,
+    lowShelfDb: 3,
+    lowShelfHz: 260,
+    presenceDb: 5,
+    presenceHz: 1900,
+    drive: 12,
+    echoMix: 0.45,
+    echoTime: 0.068,
+    echoFeedback: 0.3,
+    doubleChop: true,
+  },
+  dark_knight: {
+    label: 'ABYSSAL DUAL-VOICE',
+    rateMult: 0.72,
+    gainMult: 1.22,
+    lowShelfDb: 6,
+    lowShelfHz: 190,
+    lowPassHz: 2600,
+    drive: 22,
+    reverbMix: 0.55,
+    reverbDecay: 3.2,
+    echoMix: 0.35,
+    echoTime: 0.17,
+    echoFeedback: 0.42,
+    harmonyRate: 0.56, // Eerie sub-octave shadow demon layer!
+    harmonyGain: 0.65,
+  },
+  dragon_knight: {
+    label: 'SKY-WIND SOAR',
+    rateMult: 0.98,
+    gainMult: 1.18,
+    presenceDb: 4,
+    presenceHz: 2800,
+    soarSweep: 1.16, // Upward wind-diving pitch glide!
+    reverbMix: 0.36,
+    reverbDecay: 2.2,
+    echoMix: 0.42,
+    echoTime: 0.13,
+    echoFeedback: 0.4,
+    vibratoHz: 9,
+    vibratoDepth: 0.035,
+  },
+  paladin: {
+    label: 'HOLY CATHEDRAL CHOIR',
+    rateMult: 0.90,
+    gainMult: 1.18,
+    lowShelfDb: 3,
+    lowShelfHz: 240,
+    highShelfDb: 4,
+    highShelfHz: 4000,
+    reverbMix: 0.62,
+    reverbDecay: 2.8,
+    harmonyRate: 1.498, // Golden angelic perfect-fifth choir twin!
+    harmonyGain: 0.45,
+  },
+  black_mage: {
+    label: 'ARCANE REVERB & ECHO',
+    rateMult: 1.08,
+    gainMult: 1.12,
+    highShelfDb: 3,
+    highShelfHz: 3200,
+    reverbMix: 0.78,
+    reverbDecay: 3.6,
+    echoMix: 0.68,
+    echoTime: 0.165,
+    echoFeedback: 0.56,
+    vibratoHz: 6.5,
+    vibratoDepth: 0.045,
+  },
+  white_mage: {
+    label: 'ANGELIC BELL HALO',
+    rateMult: 1.18,
+    gainMult: 1.08,
+    highShelfDb: 6,
+    highShelfHz: 4200,
+    reverbMix: 0.72,
+    reverbDecay: 3.0,
+    echoMix: 0.32,
+    echoTime: 0.15,
+    echoFeedback: 0.36,
+    harmonyRate: 1.5, // Sparkling high-fifth celestial halo!
+    harmonyGain: 0.35,
+  },
+  thief: {
+    label: 'SHADOW-CLONE ZIP',
+    rateMult: 1.34,
+    gainMult: 1.15,
+    presenceDb: 5,
+    presenceHz: 3400,
+    echoMix: 0.62,
+    echoTime: 0.048, // Ultra-fast ninja clone triple-tap!
+    echoFeedback: 0.52,
+  },
+  bard: {
+    label: 'HIGH AUTOTUNE POP',
+    rateMult: 1.28,
+    gainMult: 1.15,
+    highShelfDb: 4.5,
+    highShelfHz: 3600,
+    presenceDb: 5.5,
+    presenceHz: 2300,
+    autotune: true, // Hard-stepped musical pentatonic pitch quantization!
+    reverbMix: 0.38,
+    reverbDecay: 1.8,
+    echoMix: 0.3,
+    echoTime: 0.12,
+    echoFeedback: 0.34,
+    harmonyRate: 1.26, // Pop major-third vocal shimmer!
+    harmonyGain: 0.32,
+  },
+  monster: {
+    label: 'SAVAGE DISTORTION ROAR',
+    rateMult: 0.66,
+    gainMult: 1.38,
+    lowShelfDb: 8,
+    lowShelfHz: 180,
+    lowPassHz: 3200,
+    drive: 72, // Heavy monster fuzz distortion!
+    ringModHz: 44, // Growling beast vocal-cord modulation!
+    reverbMix: 0.32,
+    reverbDecay: 2.0,
+  },
+};
+
+export function getClassVoiceTuning(jobId) {
+  return CLASS_VOICE_TUNINGS[jobId] || {
+    label: 'CLASSIC RETRO',
+    rateMult: 1.0,
+    gainMult: 1.1,
+    reverbMix: 0.15,
+  };
+}
+
+// Cached synthesized Convolver Reverb impulses & WaveShaper distortion curves
+const reverbImpulseCache = new Map();
+const distortionCurveCache = new Map();
+
+function getReverbImpulse(ctx, decaySec = 2.4) {
+  const key = `${ctx.sampleRate}_${decaySec.toFixed(1)}`;
+  if (reverbImpulseCache.has(key)) return reverbImpulseCache.get(key);
+
+  const length = Math.floor(ctx.sampleRate * Math.min(4.0, Math.max(0.8, decaySec)));
+  const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      const env = Math.pow(1 - i / length, 2.35);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+  }
+  reverbImpulseCache.set(key, impulse);
+  return impulse;
+}
+
+function getDistortionCurve(amount = 40) {
+  const key = Math.round(amount);
+  if (distortionCurveCache.has(key)) return distortionCurveCache.get(key);
+
+  const samples = 2048;
+  const curve = new Float32Array(samples);
+  const deg = Math.PI / 180;
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((3 + key) * x * 20 * deg) / (Math.PI + key * Math.abs(x));
+  }
+  distortionCurveCache.set(key, curve);
+  return curve;
+}
+
+/**
+ * Plays chopped-up & class-tuned vocal battle cries from a fighter's recorded AudioBuffer!
  * type: 'summon' | 'attack' | 'skill' | 'hurt' | 'ko' | 'victory'
  */
-export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
+export function playVoiceCry(voiceProfile, type = 'attack', muted = false, explicitJobId = null) {
   if (muted || voiceVolumeSetting <= 0.001 || !voiceProfile || !voiceProfile.audioBuffer) return;
 
   const ctx = getAudioContext();
@@ -627,12 +817,15 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
   }
   const outNode = getAudioOutputNode();
 
+  const jobId = explicitJobId || voiceProfile.jobId || null;
+  const fx = getClassVoiceTuning(jobId);
+
   const buf = voiceProfile.audioBuffer;
   const dur = buf.duration;
   const now = ctx.currentTime;
   const peakOffset = Math.max(0, Math.min(dur * 0.65, dur * (voiceProfile.peakTimeRatio || 0.25) - 0.08));
 
-  // Helper to schedule one chopped slice with crisp highpass & optional echo
+  // Helper to schedule one chopped slice routed through the class's bespoke DSP FX chain
   const triggerSlice = ({
     delaySec = 0,
     offset = 0,
@@ -642,45 +835,178 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
     gainVal = 0.65,
     withEcho = false,
   }) => {
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-
     const startTime = now + delaySec;
     const safeOffset = Math.max(0, Math.min(Math.max(0, dur - 0.08), offset));
     const safeDur = Math.max(0.08, Math.min(dur - safeOffset, sliceDur));
 
-    src.playbackRate.setValueAtTime(rateStart, startTime);
-    if (rateEnd !== null) {
-      src.playbackRate.exponentialRampToValueAtTime(
-        Math.max(0.25, rateEnd),
-        startTime + safeDur / Math.max(0.5, rateStart)
-      );
+    const tunedRateStart = Math.max(0.38, Math.min(2.4, rateStart * (fx.rateMult || 1.0)));
+    let tunedRateEnd = rateEnd !== null ? Math.max(0.28, Math.min(2.6, rateEnd * (fx.rateMult || 1.0))) : null;
+    if (fx.soarSweep && (type === 'attack' || type === 'skill' || type === 'summon')) {
+      tunedRateEnd = Math.min(2.4, tunedRateStart * fx.soarSweep);
+    }
+    const avgRate = tunedRateEnd !== null ? (tunedRateStart + tunedRateEnd) / 2 : tunedRateStart;
+    const playLen = safeDur / Math.max(0.32, avgRate);
+
+    // Build primary vocal source
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.setValueAtTime(tunedRateStart, startTime);
+
+    if (fx.autotune && type !== 'ko') {
+      // Iconic T-Pain / Vocaloid hard-stepped musical pentatonic autotune jumps!
+      const scaleSteps = [1.0, 1.1225, 1.2599, 1.4983, 1.2599, 1.1225, 1.4983, 1.6818];
+      const stepLen = 0.068;
+      const numSteps = Math.max(2, Math.floor(playLen / stepLen));
+      for (let s = 0; s < numSteps; s++) {
+        const tStep = startTime + s * stepLen;
+        const mult = scaleSteps[(s + (type === 'skill' ? 2 : 0)) % scaleSteps.length];
+        const targetRate = Math.min(2.5, tunedRateStart * mult);
+        // Ultra-fast 8ms snap creates authentic robotic autotune pitch quantization!
+        src.playbackRate.setValueAtTime(targetRate, tStep);
+      }
+    } else if (tunedRateEnd !== null) {
+      src.playbackRate.exponentialRampToValueAtTime(tunedRateEnd, startTime + playLen);
     }
 
-    // Gentle highpass keeps full loudness while removing low mic rumble
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(140, startTime);
+    // Optional vibrato LFO on playbackRate (Black Mage shimmer / Dragon Knight wind)
+    if (fx.vibratoHz && fx.vibratoDepth && !fx.autotune) {
+      const vib = ctx.createOscillator();
+      const vibGain = ctx.createGain();
+      vib.frequency.setValueAtTime(fx.vibratoHz, startTime);
+      vibGain.gain.setValueAtTime(tunedRateStart * fx.vibratoDepth, startTime);
+      vib.connect(vibGain);
+      vibGain.connect(src.playbackRate);
+      vib.start(startTime);
+      vib.stop(startTime + playLen + 0.08);
+    }
 
-    const effectiveGain = Math.min(3.0, gainVal * 1.45 * voiceVolumeSetting);
+    // Mix bus for primary voice + optional harmony twin (Paladin choir, Dark Knight demon, White Mage halo, Bard pop)
+    const preFxMix = ctx.createGain();
+    preFxMix.gain.setValueAtTime(1.0, startTime);
+    src.connect(preFxMix);
+
+    if (fx.harmonyRate && fx.harmonyGain) {
+      const harm = ctx.createBufferSource();
+      harm.buffer = buf;
+      const hRate = Math.max(0.32, Math.min(2.6, tunedRateStart * fx.harmonyRate));
+      harm.playbackRate.setValueAtTime(hRate, startTime);
+      if (tunedRateEnd !== null && !fx.autotune) {
+        harm.playbackRate.exponentialRampToValueAtTime(
+          Math.max(0.28, Math.min(2.6, tunedRateEnd * fx.harmonyRate)),
+          startTime + playLen
+        );
+      }
+      const hGain = ctx.createGain();
+      hGain.gain.setValueAtTime(fx.harmonyGain, startTime);
+      harm.connect(hGain);
+      hGain.connect(preFxMix);
+      harm.start(startTime, safeOffset, safeDur);
+    }
+
+    // Chain: Highpass -> Optional EQ shelves -> Optional Distortion -> Optional RingMod -> Envelope
+    let node = preFxMix;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(fx.lowShelfDb ? 85 : 140, startTime);
+    node.connect(hp);
+    node = hp;
+
+    if (fx.lowShelfDb) {
+      const ls = ctx.createBiquadFilter();
+      ls.type = 'lowshelf';
+      ls.frequency.setValueAtTime(fx.lowShelfHz || 220, startTime);
+      ls.gain.setValueAtTime(fx.lowShelfDb, startTime);
+      node.connect(ls);
+      node = ls;
+    }
+
+    if (fx.presenceDb) {
+      const pk = ctx.createBiquadFilter();
+      pk.type = 'peaking';
+      pk.frequency.setValueAtTime(fx.presenceHz || 2400, startTime);
+      pk.Q.setValueAtTime(1.1, startTime);
+      pk.gain.setValueAtTime(fx.presenceDb, startTime);
+      node.connect(pk);
+      node = pk;
+    }
+
+    if (fx.highShelfDb) {
+      const hs = ctx.createBiquadFilter();
+      hs.type = 'highshelf';
+      hs.frequency.setValueAtTime(fx.highShelfHz || 3800, startTime);
+      hs.gain.setValueAtTime(fx.highShelfDb, startTime);
+      node.connect(hs);
+      node = hs;
+    }
+
+    if (fx.lowPassHz) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(fx.lowPassHz, startTime);
+      node.connect(lp);
+      node = lp;
+    }
+
+    // WaveShaper Distortion (Echo Beast savage roar / Dark Knight grit / Monk punch!)
+    if (fx.drive && fx.drive > 0 && typeof ctx.createWaveShaper === 'function') {
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = getDistortionCurve(fx.drive);
+      shaper.oversample = '2x';
+      node.connect(shaper);
+      node = shaper;
+    }
+
+    // Ring-Modulation Growl for Echo Beast!
+    if (fx.ringModHz) {
+      const ringGain = ctx.createGain();
+      ringGain.gain.setValueAtTime(0.65, startTime);
+      const modOsc = ctx.createOscillator();
+      const modDepth = ctx.createGain();
+      modOsc.type = 'sawtooth';
+      modOsc.frequency.setValueAtTime(fx.ringModHz, startTime);
+      modDepth.gain.setValueAtTime(0.45, startTime);
+      modOsc.connect(modDepth);
+      modDepth.connect(ringGain.gain);
+      modOsc.start(startTime);
+      modOsc.stop(startTime + playLen + 0.08);
+      node.connect(ringGain);
+      node = ringGain;
+    }
+
+    // Master Envelope Gain (keeps full recording audible through the very last syllable)
+    const effectiveGain = Math.min(3.2, gainVal * 1.4 * (fx.gainMult || 1.0) * voiceVolumeSetting);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, startTime);
     env.gain.linearRampToValueAtTime(effectiveGain, startTime + 0.015);
-    const playLen = safeDur / Math.max(0.4, rateStart);
-    env.gain.setValueAtTime(effectiveGain, startTime + Math.max(0.02, playLen - 0.04));
-    env.gain.linearRampToValueAtTime(0.001, startTime + playLen + 0.02);
+    env.gain.setValueAtTime(effectiveGain, startTime + Math.max(0.03, playLen - 0.02));
+    env.gain.linearRampToValueAtTime(0.001, startTime + playLen + 0.06);
 
-    src.connect(filter);
-    filter.connect(env);
+    node.connect(env);
     env.connect(outNode);
 
-    if (withEcho) {
-      const delay = ctx.createDelay(0.5);
-      delay.delayTime.setValueAtTime(0.14, startTime);
+    // Class Convolution Reverb Send (Black Mage cavern, White Mage halo, Paladin cathedral, Dark Knight abyss!)
+    const reverbAmount = fx.reverbMix || 0;
+    if (reverbAmount > 0.02 && typeof ctx.createConvolver === 'function') {
+      const convolver = ctx.createConvolver();
+      convolver.buffer = getReverbImpulse(ctx, fx.reverbDecay || 2.2);
+      const revWet = ctx.createGain();
+      revWet.gain.setValueAtTime(reverbAmount, startTime);
+      env.connect(convolver);
+      convolver.connect(revWet);
+      revWet.connect(outNode);
+    }
+
+    // Class Echo / Feedback Delay Send (Ninja shadow-clone, Black Mage arcane echo, Monk dojo slap, or skill echo)
+    const classEchoMix = fx.echoMix || 0;
+    const useEcho = withEcho || classEchoMix > 0.02;
+    if (useEcho) {
+      const delay = ctx.createDelay(0.6);
+      delay.delayTime.setValueAtTime(fx.echoTime || 0.14, startTime);
       const fb = ctx.createGain();
-      fb.gain.setValueAtTime(0.36, startTime);
+      fb.gain.setValueAtTime(fx.echoFeedback || 0.36, startTime);
       const wet = ctx.createGain();
-      wet.gain.setValueAtTime(0.48, startTime);
+      wet.gain.setValueAtTime(Math.max(withEcho ? 0.45 : 0, classEchoMix), startTime);
 
       env.connect(delay);
       delay.connect(fb);
@@ -692,94 +1018,72 @@ export function playVoiceCry(voiceProfile, type = 'attack', muted = false) {
     src.start(startTime, safeOffset, safeDur);
   };
 
+  // Play the FULL recorded sentence from start to finish (no cut-off words!)
   switch (type) {
     case 'summon':
       triggerSlice({
         offset: 0,
-        sliceDur: Math.min(dur, 1.15),
+        sliceDur: dur,
         rateStart: 1.0,
-        gainVal: 0.72,
+        gainVal: 0.76,
         withEcho: true,
       });
       break;
 
     case 'attack':
       triggerSlice({
-        offset: peakOffset,
-        sliceDur: Math.min(0.34, dur * 0.55),
-        rateStart: 1.08 + Math.random() * 0.08,
-        gainVal: 0.62,
+        offset: 0,
+        sliceDur: dur,
+        rateStart: 1.02 + Math.random() * 0.06,
+        gainVal: 0.72,
         withEcho: false,
       });
       break;
 
     case 'skill':
-      // Classic double-chopped echo battle shout!
       triggerSlice({
-        delaySec: 0,
-        offset: peakOffset,
-        sliceDur: Math.min(0.18, dur * 0.35),
-        rateStart: 1.18,
-        gainVal: 0.58,
-      });
-      triggerSlice({
-        delaySec: 0.14,
         offset: 0,
-        sliceDur: Math.min(0.55, dur * 0.8),
-        rateStart: 1.02,
-        rateEnd: 1.14,
-        gainVal: 0.7,
+        sliceDur: dur,
+        rateStart: 1.04,
+        rateEnd: 1.12,
+        gainVal: 0.8,
         withEcho: true,
       });
       break;
 
     case 'hurt':
       triggerSlice({
-        offset: peakOffset,
-        sliceDur: Math.min(0.18, dur * 0.3),
-        rateStart: 1.38,
-        rateEnd: 1.12,
-        gainVal: 0.5,
+        offset: 0,
+        sliceDur: dur,
+        rateStart: 1.24,
+        rateEnd: 1.08,
+        gainVal: 0.62,
       });
       break;
 
     case 'ko':
       triggerSlice({
         offset: 0,
-        sliceDur: Math.min(0.65, dur * 0.9),
-        rateStart: 0.86,
-        rateEnd: 0.42,
-        gainVal: 0.65,
+        sliceDur: dur,
+        rateStart: 0.9,
+        rateEnd: 0.48,
+        gainVal: 0.74,
         withEcho: true,
       });
       break;
 
     case 'victory':
       triggerSlice({
-        delaySec: 0,
-        offset: peakOffset,
-        sliceDur: Math.min(0.16, dur * 0.3),
-        rateStart: 1.12,
-        gainVal: 0.55,
-      });
-      triggerSlice({
-        delaySec: 0.17,
-        offset: peakOffset,
-        sliceDur: Math.min(0.18, dur * 0.32),
-        rateStart: 1.24,
-        gainVal: 0.6,
-      });
-      triggerSlice({
-        delaySec: 0.35,
         offset: 0,
-        sliceDur: Math.min(0.52, dur * 0.8),
-        rateStart: 1.32,
-        gainVal: 0.68,
+        sliceDur: dur,
+        rateStart: 1.12,
+        rateEnd: 1.2,
+        gainVal: 0.78,
         withEcho: true,
       });
       break;
 
     default:
-      triggerSlice({ offset: peakOffset, sliceDur: 0.3, rateStart: 1.0, gainVal: 0.55 });
+      triggerSlice({ offset: 0, sliceDur: dur, rateStart: 1.0, gainVal: 0.7 });
   }
 }
